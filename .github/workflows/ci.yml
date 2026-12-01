@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # The regression test creates its MP4 fixture with ffmpeg and runs the
+      # bundled scripts under `python -I`, so the interpreter dependencies have
+      # to be installed into the global site-packages, not a user install.
+      - name: Python image dependencies
+        run: python -m pip install "Pillow==13.0.0" "numpy==2.5.5"
+
+      - name: FFmpeg (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: FFmpeg (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install ffmpeg -y --no-progress
+          "$env:ChocolateyInstall\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Prerequisites
+        shell: bash
+        run: |
+          ffmpeg -version | head -1
+          python -c "import PIL, numpy; print('Pillow', PIL.__version__, 'NumPy', numpy.__version__)"
+
+      - name: Syntax
+        run: node --check index.js
+
+      - name: Tests
+        run: node --test
